@@ -1,0 +1,55 @@
+name: originai-transcription
+x-app: &app
+  image: originai-transcription:local
+  build: .
+  init: true
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    DATABASE_URL: postgresql+psycopg://transcription:local-demo@db:5432/transcription
+    MEDIA_DIRECTORY: /data/media
+  depends_on:
+    db:
+      condition: service_healthy
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: transcription
+      POSTGRES_USER: transcription
+      POSTGRES_PASSWORD: local-demo
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "transcription", "-d", "transcription"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+  api:
+    <<: *app
+    ports:
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
+    volumes:
+      - media:/data/media
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health/ready', timeout=2)"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  worker:
+    <<: *app
+    command: ["python", "-m", "app.worker.tasks"]
+    depends_on:
+      api:
+        condition: service_healthy
+    volumes:
+      - media:/data/media
+      - models:/data/huggingface
+    stop_grace_period: 90s
+
+volumes:
+  db-data:
+  media:
+  models:
